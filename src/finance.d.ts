@@ -1,0 +1,11 @@
+import type { AuditEvent, Finance, User } from './lib';
+export const financeKinds: ('supplier'|'shipping'|'customs')[];
+export const currencies: ('USD'|'EUR'|'EGP')[];
+export function canViewFinance(user?: Partial<User> | null): boolean;
+export function amountToMinor(value: unknown): number | null;
+export function amountFromMinor(value: number | null | undefined): string | null;
+export function normalizeFinance(input?: unknown, previous?: Record<string, unknown>): Record<string, unknown>;
+export function publicFinance(stored?: Record<string, unknown>): Finance;
+export function redactFinanceChanges(changes: Record<string, unknown>, allowed: boolean): Record<string, unknown>;
+export function visibleAuditEvents(events: AuditEvent[], allowed: boolean): AuditEvent[];
+export function formatMoney(amount: string | number | null | undefined, currency?: string, lang?: 'en'|'ar'): string;

@@ -8,18 +8,23 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "test": "node --check worker/index.js && node --test tests/worker.test.mjs tests/schema.test.mjs"
+    "test": "node --check worker/index.js && node --check worker/entry.js && node --test tests/worker.test.mjs tests/schema.test.mjs tests/localization.test.mjs tests/schedule.test.mjs tests/workflows.test.mjs tests/accounts.test.mjs tests/password.test.mjs tests/reports.test.mjs tests/finance.test.mjs tests/free-runtime.test.mjs",
+    "dev:api": "wrangler dev --local --persist-to .local/cloudflare",
+    "deploy:cloudflare": "npm run build && wrangler deploy",
+    "check:cloudflare": "wrangler deploy --dry-run --outdir .local/worker-bundle"
   },
   "dependencies": {
+    "@noble/hashes": "2.5.1",
     "@vitejs/plugin-react": "^5.1.0",
     "framer-motion": "^12.0.0",
-    "vite": "^7.3.0",
-    "typescript": "~5.9.3",
     "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "react-dom": "18.3.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.0",
-    "@types/react-dom": "^18.3.0"
+    "@types/react-dom": "^18.3.0",
+    "wrangler": "^4.177.0"
   }
 }

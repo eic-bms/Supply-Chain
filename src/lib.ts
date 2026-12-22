@@ -1,12 +1,17 @@
+import { dateOnly, calendarDaysBetween } from './schedule.js';
+import { normalizeFinance, publicFinance } from './finance.js';
 export const divisions = { solar: 'Solar panels', batteries: 'Batteries', equipment: 'Equipment' } as const;
 export type Division = keyof typeof divisions;
 export const statuses = { booked: 'Booked', in_transit: 'In transit', customs: 'At customs', arrived: 'Arrived', delivered: 'Delivered', exception: 'Needs attention' } as const;
 export type Status = keyof typeof statuses;
-export type User = { id: string; username: string; name: string; role: 'admin' | 'supply_manager' | 'sales'; division: Division | null; disabled?: boolean };
+export type User = { id: string; username: string; name: string; role: 'admin' | 'supply_manager' | 'sales'; division: Division | null; disabled?: boolean; allDivisions?: boolean; canViewFinance?: boolean };
 export type Item = { description: string; sku: string; quantity: number; unit: string };
-export type Attachment = { id: string; name: string; contentType: string; size: number; createdAt: string };
-export type Shipment = { id: string; reference: string; division: Division; customer: string; origin: string; destination: string; carrier: string; location: string; containerNo: string; billOfLading: string; eta: string | null; status: Status; notes: string; contents: Item[]; createdAt: string; updatedAt: string; events: { id: string; summary: string; createdAt: string; actor: { name: string } }[]; files: Attachment[] };
-export type Order = { id: string; reference: string; division: Division; customer: string; notes: string; requestedDate: string; status: string; createdAt: string; submittedBy: { name: string } };
+export type Finance = Record<'supplier'|'shipping'|'customs',{amount:string|null;currency:'USD'|'EUR'|'EGP';paymentStatus:'paid'|'unpaid'}>;
+export type Attachment = { id: string; name: string; contentType: string; size: number; createdAt: string; financeOnly?: boolean };
+export type AuditEvent = { id:string; kind?:string; summary:string; createdAt:string; actor:{name:string}; changes?:{ before?:Record<string,unknown>; after?:Record<string,unknown>; reason?:string; note?:string; financeNote?:string; financeOnly?:boolean; message?:string; response?:string; fileName?:string; [key:string]:unknown } };
+export type UpdateRequest = { id:string; targetType:'shipment'|'order'; targetId:string; reference:string; division:Division; message:string; status:'open'|'answered'; response:string; requestedBy:{id:string;name:string}; answeredBy:{id:string;name:string}|null; createdAt:string; updatedAt:string; answeredAt:string|null };
+export type Shipment = { id: string; reference: string; division: Division; customer: string; supplier: string; finance?: Finance; origin: string; destination: string; carrier: string; location: string; containerNo: string; billOfLading: string; eta: string | null; submissionDate: string; status: Status; notes: string; contents: Item[]; createdAt: string; updatedAt: string; events: AuditEvent[]; files: Attachment[] };
+export type Order = { id: string; reference: string; division: Division; customer: string; notes: string; requestedDate: string; status: string; createdAt: string; updatedAt?: string; events?: AuditEvent[]; submittedBy: { name: string } };
 export const apiBase = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 export async function api<T>(path: string, token: string, method = 'GET', body?: unknown): Promise<T> {
   const form = body instanceof FormData;
@@ -21,9 +26,15 @@ export function download(name: string, data: Blob | string, type = 'text/csv;cha
   const url = URL.createObjectURL(typeof data === 'string' ? new Blob([data], { type }) : data);
   const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const fields = ['reference', 'division', 'customer', 'origin', 'destination', 'carrier', 'location', 'containerNo', 'billOfLading', 'eta', 'status', 'notes', 'contents', 'createdAt', 'updatedAt'] as const;
+const fields = ['reference', 'division', 'customer', 'supplier', 'origin', 'destination', 'carrier', 'location', 'containerNo', 'billOfLading', 'eta', 'submissionDate', 'status', 'notes', 'contents', 'createdAt', 'updatedAt'] as const;
 // Quote every cell, including formula-looking values, and neutralise spreadsheet formulas.
-export function toCSV(rows: Shipment[]) { return '\uFEFF' + [fields.join(','), ...rows.map(row => fields.map(key => { const value = key === 'contents' ? JSON.stringify(row.contents) : String(row[key] ?? ''); return '"' + (/^[=+\-@\t\r]/.test(value) ? "'" + value : value).replace(/"/g, '""') + '"'; }).join(','))].join('\r\n'); }
+export function toCSV(rows: Shipment[], includeFinance = false) {
+  const columns = includeFinance ? [...fields, 'finance' as const] : [...fields];
+  return '\uFEFF' + [columns.join(','), ...rows.map(row => columns.map(key => {
+    const value = key === 'contents' ? JSON.stringify(row.contents) : key === 'finance' ? JSON.stringify(row.finance ?? publicFinance({})) : String(row[key] ?? '');
+    return '"' + (/^[\s]*[=+\-@\t\r]/.test(value) ? "'" + value : value).replace(/"/g, '""') + '"';
+  }).join(','))].join('\r\n');
+}
 export function parseCSV(text: string): Record<string, string>[] {
   const rows: string[][] = []; let row: string[] = [], cell = '', quoted = false;
   const source = text.replace(/^\uFEFF/, '');
@@ -41,14 +52,21 @@ export function importRows(text: string, json: boolean): Partial<Shipment>[] {
   const seen = new Set<string>();
   return rows.map((r, i) => {
     if (!r || typeof r !== 'object' || typeof r.reference !== 'string' || !r.reference.trim() || typeof r.division !== 'string' || !Object.hasOwn(divisions, r.division) || (r.status && (typeof r.status !== 'string' || !Object.hasOwn(statuses, r.status)))) throw new Error(`Check reference, division and status in row ${i + 1}`);
+    const duration = calendarDaysBetween(r.submissionDate,r.eta);
+    if (!dateOnly(r.eta) || !dateOnly(r.submissionDate) || duration === null || duration < 0) throw new Error('Row '+(i+1)+' needs a valid submission date and expected arrival date');
     const key = r.division + ':' + r.reference.trim(); if (seen.has(key)) throw new Error(`Duplicate reference in row ${i + 1}`); seen.add(key);
     let contents: unknown;
     try { contents = typeof r.contents === 'string' ? JSON.parse(r.contents || '[]') : r.contents || []; } catch { throw new Error(`Invalid contents in row ${i + 1}`); }
     if (!Array.isArray(contents)) throw new Error(`Invalid contents in row ${i + 1}`);
-    return { ...Object.fromEntries(fields.filter(f => !['createdAt', 'updatedAt', 'contents'].includes(f)).map(f => [f, r[f] || (f === 'status' ? 'booked' : '')])), contents };
+    let finance: Finance | undefined;
+    if (r.finance !== undefined && r.finance !== '') {
+      try { finance = publicFinance(normalizeFinance(typeof r.finance === 'string' ? JSON.parse(r.finance) : r.finance)); }
+      catch { throw new Error(`Invalid financial details in row ${i + 1}`); }
+    }
+    return { ...Object.fromEntries(fields.filter(f => !['createdAt', 'updatedAt', 'contents'].includes(f)).map(f => [f, r[f] || (f === 'status' ? 'booked' : '')])), contents, ...(finance ? { finance } : {}) };
   });
 }
-export const demoUser: User = { id: 'demo', username: 'demo', name: 'Alex Morgan', role: 'supply_manager', division: null };
+export const demoUser: User = { id: 'demo', username: 'demo', name: 'Alex Morgan', role: 'supply_manager', division: null, canViewFinance: true };
 export function demoShipments(): Shipment[] {
   const now = Date.now(); const date = (days: number) => new Date(now + days * 86400000).toISOString();
   const data: [string, Division, string, string, string, Status, number, string, string][] = [
@@ -59,5 +77,5 @@ export function demoShipments(): Shipment[] {
     ['SHP-2026-080', 'batteries', 'Pylontech · US5000 batteries', 'Shanghai, China', 'Cairo warehouse, Egypt', 'delivered', -4, 'Cairo warehouse · received', 'MSCU 204158-9'],
     ['SHP-2026-079', 'equipment', 'Sungrow · Installation equipment', 'Ningbo, China', 'Sokhna, Egypt', 'arrived', 0, 'Sokhna port · unloading complete', 'EISU 849302-1'],
   ];
-  return data.map((r, i) => ({ id: 'sample-' + i, reference: r[0], division: r[1], customer: r[2], origin: r[3], destination: r[4], status: r[5], eta: date(r[6]), location: r[7], containerNo: r[8], billOfLading: 'BL-26-' + (92034 + i), carrier: i % 2 ? 'COSCO Shipping' : 'MSC', notes: i === 2 ? 'Vessel connection delayed. Logistics is confirming the revised arrival date.' : 'Shipment documentation reviewed. Next update will be added by the logistics team.', contents: [{ description: r[2].split(' · ')[1], sku: 'SKU-' + (5800 + i), quantity: i % 2 ? 120 : 720, unit: 'units' }], createdAt: date(-10 - i), updatedAt: date(-i / 8), events: [{ id: 'evt-' + i, summary: r[7], createdAt: date(-i / 8), actor: { name: 'Logistics team' } }, { id: 'book-' + i, summary: 'Booking confirmed and shipment created', createdAt: date(-10 - i), actor: { name: 'Logistics team' } }], files: [] }));
+  return data.map((r, i) => ({ id: 'sample-' + i, reference: r[0], division: r[1], customer: r[2], supplier: r[2].split(' · ')[0], origin: r[3], destination: r[4], status: r[5], eta: date(r[6]), submissionDate: date(-10-i).slice(0,10), location: r[7], containerNo: r[8], billOfLading: 'BL-26-' + (92034 + i), carrier: i % 2 ? 'COSCO Shipping' : 'MSC', notes: i === 2 ? 'Vessel connection delayed. Logistics is confirming the revised arrival date.' : 'Shipment documentation reviewed. Next update will be added by the logistics team.', contents: [{ description: r[2].split(' · ')[1], sku: 'SKU-' + (5800 + i), quantity: i % 2 ? 120 : 720, unit: 'units' }], createdAt: date(-10 - i), updatedAt: date(-i / 8), events: [{ id: 'evt-' + i, summary: r[7], createdAt: date(-i / 8), actor: { name: 'Logistics team' } }, { id: 'book-' + i, summary: 'Booking confirmed and shipment created', createdAt: date(-10 - i), actor: { name: 'Logistics team' } }], files: [] }));
 }

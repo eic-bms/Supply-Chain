@@ -1,33 +1,40 @@
-# Northstar Supply Chain Portal
+# EIC Supply Chain Portal
 
-A responsive portal for shipment visibility across Solar panels, Batteries, and Equipment. Supply-chain managers update shipment milestones and documents. Sales users can review shipments for their assigned division and submit order requests. Administrators manage accounts.
+An English/Arabic portal for shipments, sales requests, status updates and team access across Solar panels, Batteries and Equipment. The dark green glass interface follows the EIC Sales Tool palette. Shipment and payment statuses are localized, while API/import status keys remain stable.
 
-The frontend is a static React app for GitHub Pages. The Cloudflare Worker API stores accounts and operational records in D1 and private shipment documents in R2.
+## Access and workflow
+
+- **Super admin:** owns the portal and manages accounts, division access and financial permission. Additional accounts cannot acquire this reserved role through the account form/API.
+- **Sales manager:** has one assigned division or explicit access to all divisions; submits sales requests and asks supply chain for status updates. Financial permission grants read access within the same division scope.
+- **Supply chain:** manages shipments, expected dates, documents and sales request statuses, and answers update requests. Financial permission is required to read or edit financial details.
+
+Every shipment includes a company/supplier, submission date and required expected arrival date. Duration and remaining days use calendar dates; the countdown updates as days pass. Changing the submission/arrival date requires a reason and records the previous/new dates, actor and time.
+
+Supplier value, shipping cost and customs broker fee each have a separate amount, USD/EUR/EGP currency and paid/unpaid state. Amounts are stored as integer minor units. Financial data is omitted server-side from unauthorized shipment responses and audit values. Documents marked financial also require financial permission for listing and downloading. Uploaders must mark invoices and other sensitive financial files accordingly.
+
+Shipment and sales request history includes creation, recorded changes, documents and status update requests/replies. Each tab offers a CSV report and browser print/save PDF; individual shipments and sales requests also offer full history CSV. Financial report columns require permission. Canonical shipment CSV exports can be reimported; financial columns are opt-in and validated.
 
 ## Local development
 
-Requirements are Node.js 22 or newer and npm.
+Requirements: Node.js 22.13+ (including `node:sqlite`) and npm.
 
 ```powershell
 npm ci
 npm test
 npm run build
-$env:VITE_API_URL = 'http://localhost:8787'
 npm run dev
 ```
 
-Open the Vite URL shown in the terminal. The API URL can also be set as `VITE_API_BASE_URL`. With no API URL, the sign-in screen still provides an interactive sample workspace whose changes remain in the browser session.
+Open the Vite URL and choose **Explore sample workspace / استعرض بيانات تجريبية** to review sample data. Changes reset on reload; preview role/financial controls only affect the sample workspace.
 
-## Cloudflare API setup
+For a local API, apply all migrations with `wrangler d1 migrations apply eic-supply-chain-portal-db --local`, add a local-only bootstrap secret to ignored `.dev.vars` for an empty local database, then run `npm run dev:api`. Point the Vite process at `VITE_API_URL=http://127.0.0.1:8787`. The alternative variable `VITE_API_BASE_URL` remains supported. Keep disposable local data and secrets in ignored `.local/` or `.dev.vars` files. Local storage is separate from production; never use `--remote` for local QA.
 
-Follow [worker/README.md](worker/README.md) to create D1 and R2 resources, set the exact allowed origins, deploy the Worker, and securely bootstrap the first administrator. The database ID in `wrangler.toml` is a placeholder until a Cloudflare account is selected. Do not publish the frontend with a live API until the D1 migration, R2 bucket, bootstrap, and CORS origin are configured.
+## Cloudflare deployment
 
-## GitHub Pages
+Live portal: **https://eic-supply-chain-portal.modo151.workers.dev**. The locally built frontend is served by a Cloudflare Worker; its private SQLite Durable Object runs the API and stores document chunks, with dedicated D1 for operational data. The account is the same verified Free account as the EIC Sales Tool. This portal does not share the Sales Tool database or users. No R2 subscription, paid upgrade or payment method was activated.
 
-The workflow in `.github/workflows/pages.yml` builds the frontend and deploys `dist` to GitHub Pages when `main` is pushed or the workflow is started manually. In the repository Pages settings, select GitHub Actions as the deployment source. Set one repository Actions variable, `VITE_API_URL`, to the Cloudflare Worker origin. Add the Pages origin, without the repository path, to `ALLOWED_ORIGINS` in `wrangler.toml` before deploying the Worker.
+Follow [worker/README.md](worker/README.md) for the free-plan architecture and deployment. `wrangler.toml` contains the dedicated production D1 ID. The sole super admin is initialized; the one-time bootstrap secret has been removed. Initial owner credentials are in an owner-only ignored local file and are never committed.
 
-The Vite base path is relative, so the built app works at both the repository Pages path and a local preview URL.
+Document storage is capped at 500 MiB per portal and 15 MiB per file. Cloudflare's free daily request/database/compute quotas are shared across the account. Requests can fail when quotas are exhausted; the application never upgrades the plan or activates usage billing.
 
-## Current order scope
-
-Sales order requests capture division, customer or project, requested delivery date, and free-form product requirements. Requests are stored with a submitted status. Approval, conversion, and fulfillment details remain for a later workflow decision.
+Builds and tests run locally. The former automatic GitHub Pages workflow was removed for the direct Cloudflare deployment; pushing source will not initiate that workflow. No GitHub Actions or paid/native/IPA builds were run.

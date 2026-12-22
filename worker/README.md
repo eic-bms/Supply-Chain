@@ -1,63 +1,62 @@
-# Supply Chain Portal API
+# EIC Supply Chain Portal Worker
 
-This folder contains the Cloudflare Worker API, its D1 schema, and the first D1 migration. The React app is a static site and must call this API using VITE_API_BASE_URL (for example, https://supply-chain-portal-api.<account>.workers.dev). The Worker stores records in D1 and attachments in the private R2 bucket binding FILES.
+The edge Worker serves built React assets and forwards `/api/*` through the private `PORTAL` SQLite Durable Object binding. The object runs the existing API with `DB` for dedicated D1 records and a private SQLite document adapter named `FILES`. API authentication, financial/division checks and `no-store` headers remain unchanged. Production uses no R2 bucket or R2 subscription.
 
-## Cloudflare setup
+## Free-plan runtime
 
-1. Install and sign in to Wrangler (npx wrangler login). Create the resources:
+The verified Cloudflare account is on **Workers Free ($0)**. SQLite Durable Objects are available on Free and have a separate per-invocation CPU allowance, allowing the existing PBKDF2-SHA-256 600,000-iteration password format to remain intact. The native-runtime compatibility implementation is the established `@noble/hashes` library. Hashing parameters were not reduced to fit the edge Worker's CPU allowance.
 
-       npx wrangler d1 create supply-chain-portal
-       npx wrangler r2 bucket create supply-chain-portal-files
+`worker/entry.js` declares the private `PortalBackend` Durable Object. `new_sqlite_classes` creates the free-compatible storage backend; no legacy KV-backed class, paid resource or billing API is used. `worker/documents.js` atomically stores 256 KiB chunks and streams downloads after API authorization. The portal has a 500 MiB document budget and retains the existing 15 MiB per-file limit. Quota exhaustion fails requests instead of upgrading the plan. Account-wide free quotas also apply.
 
-2. Copy the D1 database_id from the first command into wrangler.toml. Keep the binding names DB and FILES. The R2 bucket name must match supply-chain-portal-files or the configuration.
+Current production URL: `https://eic-supply-chain-portal.modo151.workers.dev`. D1 database: `eic-supply-chain-portal-db`. The sole owner is initialized and bootstrap is disabled.
 
-3. Set ALLOWED_ORIGINS in wrangler.toml to exact web origins separated by commas. For GitHub Pages use the origin only, such as https://company.github.io (no repository path or trailing slash). For local Vite also include http://localhost:5173. Wildcards are rejected by design.
+References: [Durable Objects free-plan pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), [CPU/storage limits](https://developers.cloudflare.com/durable-objects/platform/limits/), [R2 subscription requirements](https://developers.cloudflare.com/r2/get-started/).
 
-4. Apply the migration locally while developing, then remotely before the first deployment:
+## Provisioning
 
-       npx wrangler d1 migrations apply supply-chain-portal --local
-       npx wrangler d1 migrations apply supply-chain-portal --remote
+1. Authenticate official Wrangler with the Cloudflare account that owns the EIC Sales Tool. Verify the account and its existing `eic-sales-tool` Pages project before creating anything. Use dedicated portal resources and never point this app at the Sales Tool database. OAuth credentials in this session use encrypted storage with the key in Windows Credential Manager.
+2. Keep the account on Workers Free. Do not activate R2 billing, change subscriptions or reduce password-hashing parameters. Run the API through the configured SQLite Durable Object rather than directly in the edge Worker.
+3. Create the resources and put the real D1 `database_id` (and the verified account ID when needed) in `wrangler.toml`:
 
-5. Set a one-time secret and deploy:
+   ```powershell
+   npx wrangler d1 create eic-supply-chain-portal-db
+   ```
 
-       npx wrangler secret put BOOTSTRAP_SECRET
-       npx wrangler deploy
+4. Apply **all** additive migrations to the dedicated database. `0001_init.sql` remains unchanged; `0002_workflows.sql` adds division scope and history/update workflows; `0003_supplier_finance.sql` adds supplier, money and financial access/document flags. Existing account permissions default to no financial access.
 
-6. Create the first administrator from a trusted machine. Use the Worker URL and a unique secret value set in step 5. The endpoint only inserts an admin while the users table is empty; subsequent calls return 409.
+   ```powershell
+   npx wrangler d1 migrations apply eic-supply-chain-portal-db --remote
+   ```
 
-       $body = '{"username":"admin","name":"Portal Admin","password":"use-a-unique-password-at-least-12-chars"}'
-       Invoke-RestMethod -Method Post -Uri 'https://supply-chain-portal-api.<account>.workers.dev/api/bootstrap' -Headers @{ 'X-Bootstrap-Secret' = '<the-secret-you-entered>' } -ContentType 'application/json' -Body $body
+   Use `--local` instead for the disposable local emulator. Do not import the `.local/` QA database into production.
 
-   Remove the bootstrap secret after the first administrator exists with npx wrangler secret delete BOOTSTRAP_SECRET. Keep the administrator password in your password manager. All later accounts are created through the admin-only users API.
+5. Keep `ALLOWED_ORIGINS` limited to exact browser origins. Same-origin requests to the Worker are allowed automatically. Separate frontend deployments need their exact origin here and `VITE_API_URL` set before the frontend build. Wildcards are rejected.
+6. Build and validate locally (`npm test`, `npm run build`, `npm run check:cloudflare` after real resource configuration), then deploy the local assets and Worker with `npx wrangler deploy`. No GitHub workflow is required.
+7. For a new empty installation only, upload a unique one-time `BOOTSTRAP_SECRET` with `wrangler secret put` or `wrangler deploy --secrets-file` using an ignored, restricted JSON file. From a trusted local client, POST `{username,name,password}` to `/api/bootstrap` with the `X-Bootstrap-Secret` header. Use a unique owner password of 12–256 characters and keep it in the owner's password manager; never put secrets in committed files or chat. Bootstrap only succeeds while the users table is empty. Remove the secret using `wrangler secret delete BOOTSTRAP_SECRET` immediately afterward. Do not recreate the already initialized production owner.
 
-7. Set either `VITE_API_URL` or `VITE_API_BASE_URL` to the Worker origin in the GitHub Pages repository variables. The Worker must list the Pages origin in `ALLOWED_ORIGINS`.
-
-Never commit account passwords, bootstrap secrets, Cloudflare API tokens, or production credentials. The checked-in D1 ID is only a placeholder until the user selects a Cloudflare account and creates the database.
+Owner credentials and financial access must be configured deliberately; production is not seeded with demo or QA users.
 
 ## API contract
 
-Every route except /api/health, /api/login, and the one-time /api/bootstrap requires a bearer session token, except /api/logout which safely revokes one when supplied. JSON responses are no-store.
+All routes except health, login and one-time bootstrap require a current bearer session. Logout safely revokes a token when supplied.
 
-| Method and route | Purpose |
+| Route | Purpose |
 | --- | --- |
-| POST /api/login | Accept {username,password}; return {token,user,expiresAt}. |
-| POST /api/logout | Revoke the presented token; return {ok:true}. |
-| GET /api/session | Return the current public user profile. |
-| GET /api/shipments | Return {shipments:[...]}; sales users see only their assigned division. |
-| POST /api/shipments | Supply manager/admin create {shipment}. |
-| PATCH /api/shipments/:id | Supply manager/admin update {changes,note?} and append an immutable event. |
-| POST /api/shipments/:id/files | Supply manager/admin upload multipart field file; returns {file}. |
-| GET /api/files/:id | Stream a file after checking the shipment's division access. |
-| GET /api/orders | Return {orders:[...]}; sales users see only their division. |
-| POST /api/orders | Submit {order}. Data remains a flexible JSON payload; new orders always start as submitted. |
-| GET /api/users | Admin-only list of accounts without credential fields. |
-| POST /api/users | Admin-only create {user:{username,name,role,division?,password}}. |
-| PATCH /api/users/:id | Admin-only update {changes}; accepts profile, role/division, disabled, or replacement password. |
+| `GET /api/health` | Public health response without operational data. |
+| `POST /api/login`, `POST /api/logout`, `GET /api/session` | Session lifecycle and current public permissions. |
+| `GET /api/shipments` | Scoped shipments, audit events and allowed file metadata. Unauthorized financial fields are omitted. |
+| `POST /api/shipments` | Supply chain/admin create `{shipment}` with submission and expected arrival dates. |
+| `PATCH /api/shipments/:id` | Supply chain/admin update `{changes,note?,delayReason?}`; date changes require a reason. Financial changes additionally require financial permission. |
+| `POST /api/shipments/:id/files` | Supply chain/admin multipart upload: `file`, optional `financeOnly=true`. Financial documents require financial permission. |
+| `GET /api/files/:id` | Download after current division and financial-document authorization. |
+| `GET /api/orders`, `POST /api/orders` | Scoped sales requests; new requests always start as `submitted`. |
+| `PATCH /api/orders/:id` | Supply chain/admin status change with `previousStatus`, `status`, optional `note`; conflicting edits return 409. |
+| `GET /api/update-requests`, `POST /api/update-requests` | Read or request a status update for an accessible shipment/order. |
+| `PATCH /api/update-requests/:id` | Supply chain/admin answer once; request/reply are added to target history. |
+| `GET /api/users`, `POST /api/users`, `PATCH /api/users/:id` | Super admin account management, division scope, explicit `canViewFinance`, disable/password changes. |
 
-Roles are admin, supply_manager, and sales. Division values are solar, batteries, and equipment. Sales accounts require a division; their shipment, order, and file reads are scoped server-side. Passwords are PBKDF2-HMAC-SHA-256 hashes with per-account random salts; bearer tokens are random and only their SHA-256 digests are stored in D1. Sessions expire after 12 hours. Login attempts are throttled per username/IP key. Attachments are limited to 15 MB and an allowlist of PDF, Office spreadsheet/document, CSV/text, JPEG, and PNG types.
+Canonical roles remain `admin`, `supply_manager`, `sales`. Sales users have one of `solar`, `batteries`, `equipment`, or explicit `allDivisions:true`; financial permission never broadens division access. Account disable and password changes revoke existing sessions. Session tokens are random, stored only as digests and expire after 12 hours. Login attempts are throttled.
 
-Shipment response fields use camelCase: id, reference, division, customer, origin, destination, carrier, containerNo, billOfLading, eta, status, notes, contents, createdAt, updatedAt, events, and files. Shipment statuses are booked, in_transit, customs, arrived, delivered, and exception. Event entries include the update actor, timestamp, summary, and before/after values.
+Shipment `finance` contains `supplier`, `shipping`, `customs`, each with `{amount:decimalString|null,currency:'USD'|'EUR'|'EGP',paymentStatus:'paid'|'unpaid'}`. Amounts allow at most two decimal places; marking paid requires an amount. Financial notes and before/after values are redacted without permission. Files are limited to 15 MB and allowed PDF/Office/CSV/text/JPEG/PNG types.
 
-## Operational limits
-
-The API intentionally has no public registration route and no unauthenticated data routes. It does not yet define order approval, conversion, or fulfillment steps; submitted order payloads are retained as JSON until that workflow is agreed. It also does not implement shipment/order deletion, password-reset email, or account invitations. CORS is an additional browser boundary, not a replacement for bearer authentication.
+History is append-only through the API. There is no public registration, shipment/order deletion, email invitation, emailed password reset, currency conversion or payment execution. Paid/unpaid records a manually entered payment state.

@@ -39,3 +39,21 @@ test("unknown API routes return JSON 404", async () => {
   assert.equal(response.status, 404);
   assert.equal((await response.json()).error, "Not found");
 });
+
+test('the same-origin Cloudflare frontend can call the API without allowing unrelated origins',async()=>{
+  const response=await worker.fetch(new Request('https://portal.example/api/health',{headers:{Origin:'https://portal.example'}}),{ALLOWED_ORIGINS:''});
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'),'https://portal.example');
+  const denied=await worker.fetch(new Request('https://portal.example/api/health',{headers:{Origin:'https://unrelated.example'}}),{ALLOWED_ORIGINS:''});
+  assert.equal(denied.status,403);
+});
+
+test('static assets never replace API authorization errors or API 404 responses',async()=>{
+  let assets=0;
+  const bindings={ALLOWED_ORIGINS:'',ASSETS:{async fetch(){assets++;return new Response('Static portal shell');}}};
+  assert.equal(await (await worker.fetch(new Request('https://portal.example/'),bindings)).text(),'Static portal shell');
+  assert.equal((await worker.fetch(new Request('https://portal.example/api/shipments'),bindings)).status,401);
+  const missing=await worker.fetch(new Request('https://portal.example/api/does-not-exist'),bindings);
+  assert.equal(missing.status,404);assert.equal((await missing.json()).error,'Not found');
+  assert.equal(assets,1);
+});
