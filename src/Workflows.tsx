@@ -6,6 +6,7 @@ import { formatStamp, historySummary, orderStatusLabel, orderStatusLabels, shipm
 import { addCalendarDays, calendarDaysBetween, dateOnly, localDateKey } from './schedule.js';
 import Icon from './Icon';
 import { financeKinds, currencies, formatMoney, visibleAuditEvents } from './finance.js';
+import { accessibleDivisions } from './access.js';
 
 export function divisionName(division:Division,lang:Lang) {
   return lang==='ar'?{solar:'الألواح الشمسية',batteries:'البطاريات',equipment:'المعدات'}[division]:divisions[division];
@@ -89,18 +90,30 @@ export function AuditTimeline({events,lang,context='shipment',allowFinance=false
   })}</>;
 }
 
+export function DivisionPicker({selected,all,lang,onChange}:{selected:Division[];all:boolean;lang:Lang;onChange:(all:boolean,selected:Division[])=>void}) {
+  const t=workflowCopy[lang];
+  return <fieldset className="division-picker full-field"><legend>{t.scope}</legend>
+    <label className="permission-field"><input type="checkbox" name="allDivisions" checked={all} onChange={e=>onChange(e.target.checked,selected)}/>{t.allAccess}</label>
+    <div className="division-options" role="group" aria-label={t.selectedDivisions}>{(Object.keys(divisions) as Division[]).map((division,index)=><label className="permission-field" key={division}>
+      <input type="checkbox" name="divisions" value={division} checked={all||selected.includes(division)} disabled={all} required={!all&&!selected.length&&index===0} onChange={e=>onChange(false,e.target.checked?[...selected,division]:selected.filter(value=>value!==division))}/>{divisionName(division,lang)}
+    </label>)}</div><p className="field-help">{t.chooseDivisions}</p>
+  </fieldset>;
+}
+
 export function TeamAccountForm({user,lang,busy,error,onSubmit,onCancel}:{user?:User|null;lang:Lang;busy:boolean;error:string;onSubmit:(event:React.FormEvent<HTMLFormElement>)=>void;onCancel:()=>void}) {
   const t=workflowCopy[lang];
   const [role,setRole]=useState(user?.role==='supply_manager'?'supply_manager':'sales');
   const [financialAccess,setFinancialAccess]=useState(user?.canViewFinance===true);
+  const [all,setAll]=useState(user?.allDivisions===true);
+  const [selected,setSelected]=useState<Division[]>(user?.role==='sales'?accessibleDivisions(user):['solar']);
   return <form className="form-body" onSubmit={onSubmit}><div className="form-grid">
     <label>{lang==='ar'?'الاسم الكامل':'Full name'}<input name="name" required defaultValue={user?.name}/></label>
     <label>{lang==='ar'?'اسم المستخدم':'Username'}<input name="username" required autoComplete="off" defaultValue={user?.username}/></label>
     <label>{lang==='ar'?'نوع الحساب':'Account type'}<select name="role" value={role} onChange={e=>setRole(e.target.value)}><option value="sales">{lang==='ar'?'مدير المبيعات':'Sales manager'}</option><option value="supply_manager">{lang==='ar'?'سلسلة الإمداد':'Supply chain'}</option></select></label>
-    <label>{t.scope}<select name="division" disabled={role!=='sales'} defaultValue={user?.allDivisions?'all':user?.division||'solar'}>{(Object.keys(divisions) as Division[]).map(d=><option value={d} key={d}>{divisionName(d,lang)}</option>)}<option value="all">{t.allAccess}</option></select></label>
+    {role==='sales'&&<DivisionPicker selected={selected} all={all} lang={lang} onChange={(nextAll,nextSelected)=>{setAll(nextAll);setSelected(nextSelected);}}/>}
     <label className="permission-field full-field"><input type="checkbox" name="canViewFinance" checked={financialAccess} onChange={e=>setFinancialAccess(e.target.checked)}/><span>{t.allowFinance}<small>{t.financePermissionHint}</small></span></label>
-    <label className="full-field">{lang==='ar'?'كلمة المرور':'Password'}<input type="password" name="password" minLength={12} maxLength={256} autoComplete="new-password" required={!user} placeholder={user?t.keepPassword:undefined}/></label>
-  </div><p className="field-help">{lang==='ar'?'صلاحيات المسؤول الرئيسي محفوظة لحسابك. كلمة المرور لا تقل عن ١٢ حرفًا.':'Super admin access is reserved for your account. Passwords need at least 12 characters.'}</p>{error&&<p className="error">{error}</p>}<div className="modal-actions"><button type="button" className="button ghost" onClick={onCancel}>{lang==='ar'?'إلغاء':'Cancel'}</button><button className="button primary" disabled={busy}>{user?t.saveAccess:lang==='ar'?'إنشاء الحساب':'Create account'}</button></div></form>;
+    <label className="full-field">{lang==='ar'?'كلمة المرور':'Password'}<input type="password" name="password" minLength={8} maxLength={256} autoComplete="new-password" required={!user} placeholder={user?t.keepPassword:undefined}/></label>
+  </div><p className="field-help">{lang==='ar'?'صلاحيات المسؤول الرئيسي محفوظة لحسابك. كلمة المرور لا تقل عن ٨ حروف.':'Super admin access is reserved for your account. Passwords need at least 8 characters.'}</p>{error&&<p className="error">{error}</p>}<div className="modal-actions"><button type="button" className="button ghost" onClick={onCancel}>{lang==='ar'?'إلغاء':'Cancel'}</button><button className="button primary" disabled={busy}>{user?t.saveAccess:lang==='ar'?'إنشاء الحساب':'Create account'}</button></div></form>;
 }
 
 export function OrderWorkflow({order,lang,manager,pending,busy,onStatus,onRequest,onReport}:{order:Order;lang:Lang;manager:boolean;pending:boolean;busy:boolean;onStatus:(order:Order,status:string,note:string)=>void;onRequest:()=>void;onReport:()=>void}) {

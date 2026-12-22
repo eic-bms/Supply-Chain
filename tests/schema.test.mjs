@@ -24,8 +24,14 @@ test('additive migrations preserve existing accounts and match the fresh schema'
     migrated.exec(readFileSync(new URL(files[0],directory),'utf8'));
     migrated.prepare("INSERT INTO users (id,username,name,role,division,password_salt,password_hash,password_iterations,created_at,updated_at) VALUES ('legacy','legacy','Legacy sales','sales','solar','s','h',600000,'2026-01-01','2026-01-01')").run();
     migrated.prepare("INSERT INTO shipments (id,division,reference,status,created_by,created_at,updated_at) VALUES ('legacy-shipment','solar','LEGACY','booked','legacy','2026-01-01T10:00:00Z','2026-01-01T10:00:00Z')").run();
-    for(const name of files.slice(1))migrated.exec(readFileSync(new URL(name,directory),'utf8'));
+    for(const name of files.slice(1)){
+      migrated.exec(readFileSync(new URL(name,directory),'utf8'));
+      if(name==='0003_supplier_finance.sql')migrated.prepare("INSERT INTO users (id,username,name,role,division,password_salt,password_hash,password_iterations,created_at,updated_at,all_divisions,can_view_finance) VALUES ('legacy-all','legacy.all','Legacy all','sales','solar','s','h',600000,'2026-01-01','2026-01-01',1,1)").run();
+    }
     assert.equal(migrated.prepare("SELECT all_divisions FROM users WHERE id='legacy'").get().all_divisions,0);
+    assert.deepEqual(JSON.parse(migrated.prepare("SELECT divisions_json FROM users WHERE id='legacy'").get().divisions_json),['solar']);
+    const all=migrated.prepare("SELECT all_divisions,can_view_finance,divisions_json FROM users WHERE id='legacy-all'").get();
+    assert.equal(all.all_divisions,1);assert.equal(all.can_view_finance,1);assert.equal(all.divisions_json,'[]');
     assert.equal(migrated.prepare("SELECT submission_date FROM shipments WHERE id='legacy-shipment'").get().submission_date,'2026-01-01');
     fresh.exec(readFileSync(new URL('../worker/schema.sql',import.meta.url),'utf8'));
     const names=db=>db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(row=>row.name);

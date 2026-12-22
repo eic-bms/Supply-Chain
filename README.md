@@ -5,10 +5,12 @@ An English/Arabic portal for shipments, sales requests, status updates and team 
 ## Access and workflow
 
 - **Super admin:** owns the portal and manages accounts, division access and financial permission. Additional accounts cannot acquire this reserved role through the account form/API.
-- **Sales manager:** has one assigned division or explicit access to all divisions; submits sales requests and asks supply chain for status updates. Financial permission grants read access within the same division scope.
+- **Sales manager:** has one or more selected divisions, or explicit access to all divisions; submits sales requests and asks supply chain for status updates. Financial permission grants read access within the same division scope. The super admin chooses divisions using account checkboxes.
 - **Supply chain:** manages shipments, expected dates, documents and sales request statuses, and answers update requests. Financial permission is required to read or edit financial details.
 
 Every shipment includes a company/supplier, submission date and required expected arrival date. Duration and remaining days use calendar dates; the countdown updates as days pass. Changing the submission/arrival date requires a reason and records the previous/new dates, actor and time.
+
+New and replacement passwords require 8–256 characters. Existing passwords remain valid.
 
 Supplier value, shipping cost and customs broker fee each have a separate amount, USD/EUR/EGP currency and paid/unpaid state. Amounts are stored as integer minor units. Financial data is omitted server-side from unauthorized shipment responses and audit values. Documents marked financial also require financial permission for listing and downloading. Uploaders must mark invoices and other sensitive financial files accordingly.
 

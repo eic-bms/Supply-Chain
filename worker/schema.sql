@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at TEXT NOT NULL,
   all_divisions INTEGER NOT NULL DEFAULT 0 CHECK (all_divisions IN (0, 1)),
   can_view_finance INTEGER NOT NULL DEFAULT 0 CHECK (can_view_finance IN (0, 1)),
+  divisions_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(divisions_json) AND json_type(divisions_json) = 'array'),
   CHECK ((role = 'sales' AND division IS NOT NULL) OR (role <> 'sales' AND division IS NULL))
 );
 

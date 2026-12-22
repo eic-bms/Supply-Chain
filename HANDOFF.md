@@ -4,8 +4,8 @@
 
 - **https://eic-supply-chain-portal.modo151.workers.dev** — live frontend and API. The Arabic sign-in page is open for the user.
 - Cloudflare account verified through official OAuth and its existing `eic-sales-tool` Pages project. Dashboard explicitly showed **Free, $0, Current plan**. No subscription upgrade, payment method, R2 activation or billing change occurred.
-- Dedicated D1: `eic-supply-chain-portal-db` (`8d546a10-5fb8-4e66-bf26-6e7a635f7fc9`). All three additive migrations applied successfully. The Sales Tool database/project were not modified.
-- Worker `eic-supply-chain-portal`, private SQLite Durable Object `PortalBackend`, static assets. Initial bundle version: `394f209d-5a36-40d6-a546-73168c49e7a7`. One initial local-bundle deployment, followed by removal of the one-time bootstrap secret; both on Free.
+- Dedicated D1: `eic-supply-chain-portal-db` (`8d546a10-5fb8-4e66-bf26-6e7a635f7fc9`). All four additive migrations applied successfully, including selected-division membership with existing single/all access preserved. The Sales Tool database/project were not modified.
+- Worker `eic-supply-chain-portal`, private SQLite Durable Object `PortalBackend`, static assets. Current bundle version: `55b1803e-36f3-4607-bec7-14cbdcbe23ab`. Two locally built application deployments and one bootstrap-secret cleanup; all on Free.
 - Sole production account initialized as the user's **Super admin**. First sign-in/session/role/financial access verified; verification session logged out. No QA users or sample shipments were inserted in production.
 - Owner credentials remain in an ignored private local file; its parent ACL is limited to the current Windows user and SYSTEM. No password/token is included in source, chat or logs. Temporary bootstrap JSON, duplicate owner JSON and local QA password/secret files were removed. Cloudflare secret list returned `[]` after bootstrap removal.
 - OAuth credentials use encrypted Wrangler storage with the key in Windows Credential Manager. Only required account/Workers/D1/Pages scopes were authorized; no billing scope.
@@ -13,7 +13,8 @@
 ## Features
 
 - EIC branding and official transparent logo; green/black glass theme based on the local Sales Tool; English/Arabic shipment, sales request and payment statuses; responsive mobile cards/navigation.
-- Three roles: reserved super admin; sales manager with one/all divisions; supply chain. Super admin manages accounts, division access, disable/password updates and explicit financial permission. Existing canonical roles and password/session formats are preserved.
+- Three roles: reserved super admin; sales manager with one or more selected divisions, or all divisions; supply chain. Super admin manages account division checkboxes, disable/password updates and explicit financial permission. Selections apply to shipments, sales requests, status update requests, reports and private downloads. Existing canonical roles and password/session formats are preserved.
+- New/replacement passwords require at least eight characters, as explicitly requested, with the existing 256-character maximum. Creation, first-owner setup, password changes and localized form guidance agree. Existing passwords remain valid and password changes revoke sessions.
 - Supply chain manages shipments, company/supplier, documents/datasheets, submission date, required arrival date, duration and daily calendar countdown. Schedule changes require a reason and retain actor/time/before/after values.
 - Sales request submission, supply chain status updates with conflict protection, status update requests/replies and immutable API history for shipments and sales requests.
 - Separate supplier value, shipping cost and customs broker fee: exact-decimal amounts, USD/EUR/EGP dropdowns, paid/unpaid states. Financial access defaults off for new/migrated non-admin accounts. Permitted sales users read only; permitted supply chain users also edit. Financial permission never widens division access.
@@ -29,16 +30,17 @@
 
 ## Verification actually completed
 
-- `npm test`: **35 passing local tests**, including SQLite-backed API roles/divisions, account disable/reset/session behavior, grant/revoke finance access, record/history/file redaction, exact currencies/payment states, migration preservation, schedule/countdown, Arabic labels, CSV safety/round-trip, chunk storage round-trip, atomic rollback, budgets and free-runtime routing/login/file privacy.
+- `npm test`: **40 passing local tests**, including selected-division read/write/download scope, live-session narrowing, invalid/empty/duplicate scope rejection, eight-character acceptance/seven-character rejection, reset/session revocation, migration preservation and all prior finance/workflow/localization/storage checks.
 - `npm run build`: TypeScript and Vite production build passed after the final frontend accessibility change. `git diff --check` passed.
-- Official local Wrangler emulator: all migrations applied; full bootstrap/login/accounts/shipment/date reason/audit/request/reply/order lifecycle passed. Final free-runtime integration passed eight finance/login/storage checks, including multi-chunk document upload/download and access denial after financial permission revocation. This emulator was stopped afterward.
-- Wrangler dry run passed with D1/SQLite Durable Object/assets only; final deployed Worker bundle 77.55 KiB (19.29 KiB gzip), startup 2 ms. No R2 binding in production.
-- Necessary live deployment checks: root frontend and API health returned 200; first owner setup/login/session worked and bootstrap secret removal was confirmed. No remote unit/test workflow was run.
+- Official local Wrangler emulator: all migrations applied; full bootstrap/login/accounts/shipment/date reason/audit/request/reply/order lifecycle passed. Finance/storage integration passed eight checks. A fresh four-migration local runtime passed another eight selected-division/password checks, including current-session narrowing and an eight-character reset. Both disposable emulators were stopped afterward; temporary setup secrets removed.
+- Wrangler dry run passed with D1/SQLite Durable Object/assets only; final deployed Worker bundle 79.38 KiB (19.72 KiB gzip), startup 2 ms. No R2 binding in production.
+- Necessary live deployment checks: root frontend matched the latest locally built asset filenames and API health returned 200. Initial owner setup/login/session worked and bootstrap secret removal was confirmed. No remote unit/test workflow was run.
 - Browser: English/Arabic statuses, forms, filters, history and sales workflows; a 60-day shipment created ten days earlier showed 50 left. A date extension required a reason and displayed old/new values and reason.
 - Browser: disposable shipment with supplier, USD supplier value, EUR freight, EGP customs and independent paid/unpaid states; payment before/after history; sales without permission saw no amounts, permitted sales saw amounts without shipment editing; team account permission form reviewed.
 - Downloaded/reviewed reports from overview, shipments, sales requests, update requests and team, plus shipment history. Additional financial/unprivileged shipment exports confirmed the financial boundary. All fixtures stayed local.
 - Desktop and 390 px mobile checks: no horizontal document overflow; Arabic financial rows/dropdowns fit. Viewport reset. Nested edit dialog now exposes only one accessible dialog. Local and live checked browser consoles had no errors.
 - Live Arabic sign-in page verified in browser. Physical devices and actual print/PDF output have not been tested.
+- Browser follow-up: saved/reopened a two-division sample account; empty selection was blocked; account row and exported CSV showed both departments. Sales preview had four permitted shipments and only its two divisions in navigation/request choices; all-division selection restored the third. Arabic mobile account form fit at 390 px; password input minimum was eight. No checked console errors; viewport and sample data reset afterward.
 
 ## Working state
 

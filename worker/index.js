@@ -2,7 +2,8 @@ import { canViewFinance, normalizeFinance, publicFinance, visibleAuditEvents } f
 import { derivePassword } from './password.js';
 import { dateOnly, calendarDaysBetween } from '../src/schedule.js';
 import { DocumentLimitError } from './documents.js';
-const DIVISIONS = new Set(["solar", "batteries", "equipment"]);
+import { accessibleDivisions, divisionKeys } from '../src/access.js';
+const DIVISIONS = new Set(divisionKeys);
 const ROLES = new Set(["admin", "supply_manager", "sales"]);
 const SHIPMENT_STATUSES = new Set(["booked", "in_transit", "customs", "arrived", "delivered", "exception"]);
 const ORDER_STATUSES = new Set(["submitted", "reviewing", "accepted", "declined", "converted"]);
@@ -130,19 +131,24 @@ function divisionValue(value) {
 }
 
 function userRole(user, division) {
-  if (user.role === "admin" || user.role === "supply_manager") return true;
-  return user.role === "sales" && (user.all_divisions === 1 || user.division === division);
+  return accessibleDivisions(user).includes(division);
+}
+
+function divisionFilter(user, column = 'division') {
+  if (user.role !== 'sales' || user.all_divisions === 1) return { clause: '', values: [] };
+  const values = accessibleDivisions(user);
+  return { clause: ' WHERE '+column+' IN ('+(values.map(()=>'?').join(',')||'NULL')+')', values };
 }
 
 function publicUser(user) {
-  return { id: user.id, username: user.username, name: user.name, role: user.role, division: user.all_divisions === 1 ? null : user.division, allDivisions: user.all_divisions === 1, canViewFinance: canViewFinance(user) };
+  return { id: user.id, username: user.username, name: user.name, role: user.role, division: user.all_divisions === 1 ? null : user.division, divisions: accessibleDivisions(user), allDivisions: user.all_divisions === 1, canViewFinance: canViewFinance(user) };
 }
 
 function userFromRow(row) {
   return row ? {
     id: row.id, username: row.username, name: row.name, role: row.role, division: row.division,
     password_salt: row.password_salt, password_hash: row.password_hash,
-    password_iterations: row.password_iterations, disabled: row.disabled, all_divisions: row.all_divisions || 0, can_view_finance: row.can_view_finance || 0,
+    password_iterations: row.password_iterations, disabled: row.disabled, all_divisions: row.all_divisions || 0, can_view_finance: row.can_view_finance || 0, divisions_json: row.divisions_json,
   } : null;
 }
 
@@ -210,7 +216,7 @@ async function bootstrap(request, env, headers) {
   const username = safeString(body.username, 80, true);
   const name = safeString(body.name, 120, true);
   const password = passwordValue(body.password);
-  if (password.length < 12) throw new HttpError(400, "Password must be at least 12 characters");
+  if (password.length < 8) throw new HttpError(400, "Password must be at least 8 characters");
   const existing = await env.DB.prepare("SELECT id FROM users LIMIT 1").first();
   if (existing) throw new HttpError(409, "Initial administrator already exists");
   const cred = await hashPassword(password);
@@ -345,9 +351,9 @@ const UPDATE_REQUEST_SELECT = `SELECT r.*, COALESCE(s.division, o.division) AS d
 
 async function listUpdateRequests(request, env, headers) {
   const { user } = await requireUser(request, env);
-  const restricted = user.role === 'sales' && user.all_divisions !== 1;
-  const query = UPDATE_REQUEST_SELECT + (restricted ? ' WHERE COALESCE(s.division, o.division) = ?' : '') + " ORDER BY CASE WHEN r.status = 'open' THEN 0 ELSE 1 END, r.created_at DESC";
-  const result = await (restricted ? env.DB.prepare(query).bind(user.division) : env.DB.prepare(query)).all();
+  const scope = divisionFilter(user, 'COALESCE(s.division, o.division)');
+  const query = UPDATE_REQUEST_SELECT + scope.clause + " ORDER BY CASE WHEN r.status = 'open' THEN 0 ELSE 1 END, r.created_at DESC";
+  const result = await env.DB.prepare(query).bind(...scope.values).all();
   return json({ requests: (result.results || []).map(row => ({
     id: row.id, targetType: row.shipment_id ? 'shipment' : 'order', targetId: row.shipment_id || row.order_id,
     division: row.division, reference: row.reference, message: row.message, status: row.status, response: row.response,
@@ -398,9 +404,8 @@ async function answerUpdateRequest(request, env, requestId, headers) {
 
 async function listShipments(request, env, headers) {
   const { user } = await requireUser(request, env);
-  const result = user.role === "sales" && user.all_divisions !== 1
-    ? await env.DB.prepare("SELECT * FROM shipments WHERE division = ? ORDER BY updated_at DESC").bind(user.division).all()
-    : await env.DB.prepare("SELECT * FROM shipments ORDER BY updated_at DESC").all();
+  const scope = divisionFilter(user);
+  const result = await env.DB.prepare('SELECT * FROM shipments'+scope.clause+' ORDER BY updated_at DESC').bind(...scope.values).all();
   return json({ shipments: await shipmentDetails(env, result.results || [], user) }, 200, headers);
 }
 
@@ -504,9 +509,8 @@ async function updateShipment(request, env, shipmentId, headers) {
 
 async function listOrders(request, env, headers) {
   const { user } = await requireUser(request, env);
-  const result = user.role === "sales" && user.all_divisions !== 1
-    ? await env.DB.prepare("SELECT o.*, u.name AS submitter_name FROM orders o JOIN users u ON u.id=o.submitted_by WHERE o.division = ? ORDER BY o.created_at DESC").bind(user.division).all()
-    : await env.DB.prepare("SELECT o.*, u.name AS submitter_name FROM orders o JOIN users u ON u.id=o.submitted_by ORDER BY o.created_at DESC").all();
+  const scope = divisionFilter(user, 'o.division');
+  const result = await env.DB.prepare('SELECT o.*, u.name AS submitter_name FROM orders o JOIN users u ON u.id=o.submitted_by'+scope.clause+' ORDER BY o.created_at DESC').bind(...scope.values).all();
   const orders = await Promise.all((result.results || []).map(async (row) => ({
     ...parseJson(row.payload_json, {}), id: row.id, reference: row.reference, division: row.division,
     status: row.status, submittedBy: { id: row.submitted_by, name: row.submitter_name },
@@ -547,7 +551,7 @@ async function createOrder(request, env, headers) {
 async function listUsers(request, env, headers) {
   const { user } = await requireUser(request, env);
   requireRole(user, ["admin"]);
-  const result = await env.DB.prepare("SELECT id, username, name, role, division, all_divisions, can_view_finance, disabled, created_at, updated_at FROM users ORDER BY name COLLATE NOCASE").all();
+  const result = await env.DB.prepare("SELECT id, username, name, role, division, divisions_json, all_divisions, can_view_finance, disabled, created_at, updated_at FROM users ORDER BY name COLLATE NOCASE").all();
   return json({ users: (result.results || []).map((row) => ({ ...publicUser(row), disabled: Boolean(row.disabled), createdAt: row.created_at, updatedAt: row.updated_at })) }, 200, headers);
 }
 
@@ -561,14 +565,22 @@ function validateUserData(input, partial = false, existing = null) {
     data.role = input.role;
   }
   if (Object.hasOwn(input, 'allDivisions') && typeof input.allDivisions !== 'boolean') throw new HttpError(400, 'Invalid division access');
+  const hasSelected = Object.hasOwn(input, 'divisions');
+  if (hasSelected && (!Array.isArray(input.divisions) || input.divisions.length > DIVISIONS.size || input.divisions.some(value=>!DIVISIONS.has(value)) || new Set(input.divisions).size !== input.divisions.length)) throw new HttpError(400, 'Invalid selected divisions');
   const targetRole = input.role || existing?.role;
-  if (!partial || ['role','division','allDivisions'].some(key => Object.hasOwn(input,key))) {
+  if (!partial || ['role','division','divisions','allDivisions'].some(key => Object.hasOwn(input,key))) {
     if (targetRole === 'sales') {
-      const all = input.allDivisions ?? (input.division === 'all' ? true : Object.hasOwn(input,'division') ? false : existing?.all_divisions === 1);
+      const hasLegacy = Object.hasOwn(input,'division');
+      const all = input.allDivisions ?? (input.division === 'all' ? true : hasSelected || hasLegacy ? false : existing?.all_divisions === 1);
+      const selected = hasSelected ? input.divisions : hasLegacy && input.division !== 'all' && input.division !== null ? [divisionValue(input.division)] : existing?.role === 'sales' ? (existing.all_divisions === 1 ? [existing.division] : accessibleDivisions(existing)) : [];
+      const ordered = divisionKeys.filter(value=>selected.includes(value));
+      if (!all && !ordered.length) throw new HttpError(400, 'Select at least one division');
+      if (!all && hasSelected && input.division && !ordered.includes(input.division)) throw new HttpError(400, 'Conflicting division access');
       data.all_divisions = all ? 1 : 0;
-      // Keep the legacy column valid; the explicit flag controls all-division access.
-      data.division = all ? existing?.division || 'solar' : divisionValue(input.division ?? existing?.division);
-    } else { data.division = null; data.all_divisions = 0; }
+      // Keep the legacy column valid for existing clients and schema constraints.
+      data.division = all ? existing?.division || 'solar' : ordered[0];
+      data.divisions_json = JSON.stringify(all ? [] : ordered);
+    } else { data.division = null; data.all_divisions = 0; data.divisions_json = '[]'; }
   }
   if (Object.hasOwn(input,'canViewFinance')) {
     if (typeof input.canViewFinance !== 'boolean') throw new HttpError(400,'Invalid financial permission');
@@ -589,12 +601,12 @@ async function createUser(request, env, headers) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new HttpError(400, "User is required");
   const data = validateUserData(input);
   const password = passwordValue(input.password);
-  if (password.length < 12) throw new HttpError(400, "Password must be at least 12 characters");
+  if (password.length < 8) throw new HttpError(400, "Password must be at least 8 characters");
   const credential = await hashPassword(password);
   const timestamp = now();
   const userId = id();
-  await env.DB.prepare("INSERT INTO users (id, username, name, role, division, password_salt, password_hash, password_iterations, created_at, updated_at, all_divisions, can_view_finance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(userId, data.username, data.name, data.role, data.division, credential.salt, credential.hash, credential.iterations, timestamp, timestamp, data.all_divisions, data.can_view_finance).run();
+  await env.DB.prepare("INSERT INTO users (id, username, name, role, division, password_salt, password_hash, password_iterations, created_at, updated_at, all_divisions, can_view_finance, divisions_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(userId, data.username, data.name, data.role, data.division, credential.salt, credential.hash, credential.iterations, timestamp, timestamp, data.all_divisions, data.can_view_finance, data.divisions_json).run();
   return json({ user: { ...publicUser({ id: userId, ...data }), disabled: false, createdAt: timestamp, updatedAt: timestamp } }, 201, headers);
 }
 
@@ -607,7 +619,7 @@ async function updateUser(request, env, userId, headers) {
   const changes = body?.changes;
   if (!changes || typeof changes !== "object" || Array.isArray(changes)) throw new HttpError(400, "Changes are required");
   if (userId === user.id && Object.keys(changes).some((key) => key !== "password")) throw new HttpError(400, "You can only change your own password here");
-  const allowed = new Set(["username", "name", "role", "division", "allDivisions", "canViewFinance", "disabled", "password"]);
+  const allowed = new Set(["username", "name", "role", "division", "divisions", "allDivisions", "canViewFinance", "disabled", "password"]);
   if (Object.keys(changes).some((key) => !allowed.has(key))) throw new HttpError(400, "Unsupported user field");
   const data = validateUserData(changes, true, current);
   const nextRole = data.role || current.role;
@@ -615,7 +627,7 @@ async function updateUser(request, env, userId, headers) {
   if (nextRole === "sales" && !nextDivision) throw new HttpError(400, "Sales users need a division");
   if (nextRole !== "sales" && nextDivision !== null) data.division = null;
   const password = changes.password === undefined ? null : passwordValue(changes.password);
-  if (password !== null && password.length < 12) throw new HttpError(400, "Password must be at least 12 characters");
+  if (password !== null && password.length < 8) throw new HttpError(400, "Password must be at least 8 characters");
   const assignments = [];
   const values = [];
   for (const [column, value] of Object.entries(data)) { assignments.push(column + " = ?"); values.push(value); }
@@ -628,7 +640,7 @@ async function updateUser(request, env, userId, headers) {
   assignments.push("updated_at = ?"); values.push(now(), userId);
   await env.DB.prepare("UPDATE users SET " + assignments.join(", ") + " WHERE id = ?").bind(...values).run();
   if (password !== null || data.disabled === 1) await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId).run();
-  const updated = await env.DB.prepare("SELECT id, username, name, role, division, all_divisions, can_view_finance, disabled, created_at, updated_at FROM users WHERE id = ?").bind(userId).first();
+  const updated = await env.DB.prepare("SELECT id, username, name, role, division, divisions_json, all_divisions, can_view_finance, disabled, created_at, updated_at FROM users WHERE id = ?").bind(userId).first();
   return json({ user: { ...publicUser(updated), disabled: Boolean(updated.disabled), createdAt: updated.created_at, updatedAt: updated.updated_at } }, 200, headers);
 }
 

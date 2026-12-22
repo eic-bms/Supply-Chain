@@ -409,8 +409,16 @@ select option{color:var(--ink);background:var(--surface)}
 .permission-field input[type=checkbox]{appearance:auto;flex:0 0 17px;min-height:17px;width:17px;height:17px;padding:0;margin-top:3px;accent-color:var(--accent)}
 .permission-field span>small{display:block;margin-top:4px;color:var(--subtle);font-size:11px}
 .file-privacy{margin:12px 0}
+.division-picker{min-width:0;margin:0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.division-picker legend{padding:0 6px;font-size:12px;color:var(--ink)}
+.division-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.division-options>.permission-field{align-items:center;padding:10px;border:1px solid var(--line);border-radius:9px;min-width:0}
+.division-options label:has(input:checked){border-color:var(--accent);color:var(--ink)}
+.division-picker .field-help{margin:0}
+.preview-controls .division-picker{flex:1 1 100%;max-width:650px}
 @media(max-width:760px){
  .finance-editor{padding:12px}.finance-entry{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;padding-top:12px;border-top:1px solid var(--line)}
+ .division-options{grid-template-columns:1fr}.division-options>.permission-field{min-height:43px}
  .finance-entry:first-of-type{border-top:0;padding-top:0}.finance-entry>label:first-child{grid-column:1/-1}
  .finance-entry input,.finance-entry select{font-size:16px}
  .finance-summary{grid-template-columns:1fr}.finance-summary-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px}
