@@ -46,5 +46,5 @@
 
 - GitHub publication target: `https://github.com/eic-bms/Supply-Chain`, branch `main`, as explicitly requested by the user. Publishing source does not initiate a GitHub Actions build or change the Free Cloudflare plan.
 - Preview at `http://127.0.0.1:5173/` remains available with original sample records. The local API emulator is stopped.
-- GitHub Actions runs: **0**. Paid/native/IPA builds: **0**. All automated tests/builds ran locally/offline.
+- GitHub automatically published the repository root via Pages on the two previous pushes, serving an uncompiled TSX entry that returned 404. The user approved one additional built-in Pages deployment to redirect the GitHub address to Cloudflare. Application tests and Vite builds run locally. Paid/native/IPA builds: **0**.
 - The user can sign in as super admin and create sales/supply-chain accounts, choose sales division scope and explicitly grant financial access. No additional role accounts were pre-created.

@@ -39,4 +39,4 @@ Follow [worker/README.md](worker/README.md) for the free-plan architecture and d
 
 Document storage is capped at 500 MiB per portal and 15 MiB per file. Cloudflare's free daily request/database/compute quotas are shared across the account. Requests can fail when quotas are exhausted; the application never upgrades the plan or activates usage billing.
 
-Builds and tests run locally. The former automatic GitHub Pages workflow was removed for the direct Cloudflare deployment; pushing source will not initiate that workflow. No GitHub Actions or paid/native/IPA builds were run.
+The [GitHub Pages address](https://eic-bms.github.io/Supply-Chain/) redirects to the live Cloudflare portal so the frontend and API share an origin. GitHub automatically publishes the repository root through its built-in Pages deployment when main changes. Application builds and tests run locally.

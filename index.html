@@ -9,6 +9,14 @@
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <noscript><a href="https://eic-supply-chain-portal.modo151.workers.dev/">Open EIC Supply Chain Portal</a> (JavaScript required)</noscript>
+    <script type="module">
+      // GitHub Pages serves the source tree directly. Only Vite can load the TSX entry.
+      if (location.hostname === 'eic-bms.github.io') {
+        location.replace('https://eic-supply-chain-portal.modo151.workers.dev/');
+      } else {
+        import('/src/main.tsx');
+      }
+    </script>
   </body>
 </html>

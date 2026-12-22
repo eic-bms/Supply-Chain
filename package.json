@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "test": "node --check worker/index.js && node --check worker/entry.js && node --test tests/worker.test.mjs tests/schema.test.mjs tests/localization.test.mjs tests/schedule.test.mjs tests/workflows.test.mjs tests/accounts.test.mjs tests/password.test.mjs tests/reports.test.mjs tests/finance.test.mjs tests/free-runtime.test.mjs tests/access.test.mjs",
+    "test": "node --check worker/index.js && node --check worker/entry.js && node --test tests/entry.test.mjs tests/worker.test.mjs tests/schema.test.mjs tests/localization.test.mjs tests/schedule.test.mjs tests/workflows.test.mjs tests/accounts.test.mjs tests/password.test.mjs tests/reports.test.mjs tests/finance.test.mjs tests/free-runtime.test.mjs tests/access.test.mjs",
     "dev:api": "wrangler dev --local --persist-to .local/cloudflare",
     "deploy:cloudflare": "npm run build && wrangler deploy",
     "check:cloudflare": "wrangler deploy --dry-run --outdir .local/worker-bundle"
