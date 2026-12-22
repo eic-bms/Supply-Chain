@@ -38,6 +38,19 @@ test('portal glass, toolbar and action groups follow both languages and themes',
             const top = document.querySelector('.topbar');
             if (width > 760 && Math.abs(rect(side).top - rect(top).top) > 1) issues.push('misaligned top');
             if (document.documentElement.scrollWidth > document.documentElement.clientWidth) issues.push('overflow');
+            if (width <= 760) {
+              const center = box => (box.left + box.right) / 2;
+              const iconTop = rect(side.querySelector('nav button .icon')).top;
+              for (const tab of side.querySelectorAll('nav button')) {
+                const icon = rect(tab.querySelector('.icon'));
+                if (Math.abs(icon.top - iconTop) > 1 || Math.abs(center(icon) - center(rect(tab))) > 1) issues.push('misaligned nav icon');
+                const range = document.createRange();
+                range.selectNodeContents([...tab.childNodes].find(node => node.nodeType === Node.TEXT_NODE));
+                for (const line of range.getClientRects()) {
+                  if (Math.abs(center(line) - center(icon)) > 1 || line.top < icon.bottom || line.bottom > rect(tab).bottom) issues.push('misaligned label ' + range.toString());
+                }
+              }
+            }
             if (!count) {
               const target = getComputedStyle(document.querySelector('.metric'));
               if (target.backgroundColor !== 'rgba(34, 197, 94, 0.07)' || target.backdropFilter === 'none') issues.push('missing glass tint or blur');
