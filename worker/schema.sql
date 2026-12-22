@@ -88,5 +88,3 @@ CREATE TABLE IF NOT EXISTS orders (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS orders_division_created_idx ON orders(division, created_at DESC);
-
-\n
